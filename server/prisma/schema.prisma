@@ -1,0 +1,136 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+model Driver {
+  id              Int      @id @default(autoincrement())
+  matricule       String   @unique
+  fullName        String
+  licenseCategory String
+  fcoValidUntil   DateTime
+  runs            Run[]
+}
+
+model Vehicle {
+  id           Int     @id @default(autoincrement())
+  plateNumber  String  @unique
+  tareTons     Float   @default(11.5)
+  maxPtacTons  Float   @default(26.0)
+  maxAxleTons  Float   @default(12.0)
+  atpCertified Boolean @default(true)
+  coldMinC     Float   @default(0.0)
+  coldMaxC     Float   @default(4.0)
+  runs         Run[]
+}
+
+model Run {
+  id                Int            @id @default(autoincrement())
+  driverId          Int
+  vehicleId         Int
+  gameMode          String
+  securityScore     Int            @default(80)
+  fatiguePct        Float          @default(100.0)
+  cycleDriveMinutes Int            @default(0)
+  totalDriveMinutes Int            @default(0)
+  seatbeltFastened  Boolean        @default(false)
+  papersVerified    Boolean        @default(false)
+  status            String         @default("in_progress")
+  failReason        String?
+  createdAt         DateTime       @default(now())
+
+  driver            Driver         @relation(fields: [driverId], references: [id])
+  vehicle           Vehicle        @relation(fields: [vehicleId], references: [id])
+  deliveries        RunDelivery[]
+  colis             Colis[]
+  telemetryLogs     TelemetryLog[]
+  crisisLogs        RunCrisisLog[]
+  scoreEvents       ScoreEvent[]
+}
+
+model DeliveryPoint {
+  id               Int           @id @default(autoincrement())
+  name             String        @unique
+  zoneLabel        String?
+  requiresProtocol Boolean       @default(true)
+  runDeliveries    RunDelivery[]
+}
+
+model RunDelivery {
+  id                Int           @id @default(autoincrement())
+  runId             Int
+  deliveryPointId   Int
+  stopOrder         Int
+  requiredColis     Int
+  deliveredColis    Int           @default(0)
+  protocolValidated Boolean       @default(false)
+  completedAtMinute Int?
+
+  run               Run           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  deliveryPoint     DeliveryPoint @relation(fields: [deliveryPointId], references: [id])
+  colis             Colis[]
+}
+
+model Colis {
+  id             Int          @id @default(autoincrement())
+  runId          Int
+  runDeliveryId  Int?
+  referenceCode  String       @unique
+  weightTons     Float        @default(0.35)
+  isRefrigerated Boolean      @default(true)
+  status         String       @default("on_board")
+
+  run            Run          @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  runDelivery    RunDelivery? @relation(fields: [runDeliveryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model TelemetryLog {
+  id                Int     @id @default(autoincrement())
+  runId             Int
+  simMinute         Int
+  totalWeightTons   Float
+  fridgeTempC       Float
+  fridgeAlarm       Boolean @default(false)
+  fatiguePct        Float
+  cycleDriveMinutes Int
+
+  run               Run     @relation(fields: [runId], references: [id], onDelete: Cascade)
+}
+
+model CrisisEvent {
+  id             Int            @id @default(autoincrement())
+  code           String         @unique
+  title          String
+  legalReference String
+  durationSec    Int            @default(15)
+  rewardPoints   Int            @default(0)
+  penaltyPoints  Int            @default(-5)
+  runCrisisLogs  RunCrisisLog[]
+}
+
+model RunCrisisLog {
+  id                Int         @id @default(autoincrement())
+  runId             Int
+  crisisEventId     Int
+  triggeredAtMinute Int
+  outcome           String
+  scoreDelta        Int         @default(0)
+
+  run               Run         @relation(fields: [runId], references: [id], onDelete: Cascade)
+  crisisEvent       CrisisEvent @relation(fields: [crisisEventId], references: [id])
+}
+
+model ScoreEvent {
+  id               Int      @id @default(autoincrement())
+  runId            Int
+  delta            Int
+  scoreAfter       Int
+  reason           String
+  timestampMinutes Int
+
+  run              Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+}

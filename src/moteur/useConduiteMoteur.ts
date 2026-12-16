@@ -167,8 +167,44 @@ export function useSimulation() {
     [modeConfig.failOnRseViolation]
   );
 
-  const startNewRun = useCallback(
-    (selectedMode: GameMode) => {
+  const runIdRef = useRef<number | null>(null);
+const startingRunRef = useRef(false);
+
+const startNewRun = useCallback(
+  async (selectedMode: GameMode) => {
+    if (startingRunRef.current) return;
+    startingRunRef.current = true;
+
+    try {
+      const response = await fetch('http://localhost:3001/api/runs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          gameMode: selectedMode,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+
+      const run = await response.json();
+      runIdRef.current = run.id;
+
+      console.log('Tournée enregistrée dans SQL Server :', run.id);
+    } catch (error) {
+      console.error(error);
+      pushToast(
+        'ERREUR BDD',
+        'Impossible de créer la tournée.',
+        'danger'
+      );
+      return;
+    } finally {
+      startingRunRef.current = false;
+    }
       retroSound.click();
       setMode(selectedMode);
       setHasStartedApp(true);
@@ -765,7 +801,52 @@ export function useSimulation() {
     });
   }, []);
 
+  
   const hasSavedGame = typeof window !== 'undefined' && Boolean(localStorage.getItem(STORAGE_KEY));
+  const lastTelemetryRef = useRef('');
+
+useEffect(() => {
+  const runId = runIdRef.current;
+
+  if (!hasStartedApp || !runId) return;
+
+  if (totalDriveMinutes % 5 !== 0) return;
+
+  const key = `${runId}-${totalDriveMinutes}`;
+
+  if (lastTelemetryRef.current === key) return;
+
+  lastTelemetryRef.current = key;
+
+  fetch(`http://localhost:3001/api/runs/${runId}/telemetry`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      simMinute: totalDriveMinutes,
+      totalWeightTons,
+      fridgeTempC,
+      fridgeAlarm,
+      fatiguePct: vigilance,
+      cycleDriveMinutes,
+    }),
+  })
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error('Erreur télémétrie');
+      }
+    })
+    .catch((error) => console.error(error));
+}, [
+  hasStartedApp,
+  totalDriveMinutes,
+  totalWeightTons,
+  fridgeTempC,
+  fridgeAlarm,
+  vigilance,
+  cycleDriveMinutes,
+]);
   const gameRef = useRef({ modeConfig });
   gameRef.current = { modeConfig };
 
